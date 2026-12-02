@@ -1,0 +1,22 @@
+{
+  "name": "kindle-wallpaper",
+  "private": true,
+  "type": "module",
+  "description": "Crop, resize and convert images into Kindle screensavers, right in your browser.",
+  "scripts": {
+    "dev": "vite",
+    "build": "npm run typecheck && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.test.json",
+    "test": "node --test",
+    "check": "npm run typecheck && npm test && vite build"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1"
+  },
+  "engines": {
+    "node": ">=22.18"
+  }
+}

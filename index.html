@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kindle Wallpaper</title>
+  <meta name="description" content="Crop, resize and convert images into Kindle screensavers, right in your browser.">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <script type="module" src="/src/app.ts"></script>
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <h1>Kindle Wallpaper</h1>
+      <p>Turn any image into a Kindle screensaver. Everything runs in your browser; nothing is uploaded.</p>
+    </div>
+    <div class="model">
+      <label for="preset">Your Kindle</label>
+      <div class="model-row">
+        <select id="preset"></select>
+        <button type="button" class="help-btn" data-action="models-help" title="Which Kindle do I have? (?)" aria-label="Which Kindle do I have?">?</button>
+      </div>
+    </div>
+  </header>
+
+  <section class="toolbar" aria-label="Options">
+    <fieldset>
+      <legend>Framing</legend>
+      <label><input type="checkbox" id="opt-fit"> Fit whole image <kbd>F</kbd></label>
+      <label><input type="checkbox" id="opt-black"> Black bars</label>
+    </fieldset>
+    <fieldset>
+      <legend>E-ink output</legend>
+      <label><input type="checkbox" id="opt-contrast"> Auto-contrast</label>
+      <label><input type="checkbox" id="opt-16"> 16 grays</label>
+      <label><input type="checkbox" id="opt-dither"> Dithering</label>
+    </fieldset>
+    <fieldset>
+      <legend>View</legend>
+      <label><input type="checkbox" id="opt-gray"> Grayscale preview <kbd>G</kbd></label>
+    </fieldset>
+    <button type="button" class="link-btn" data-action="options-help">What do these do?</button>
+  </section>
+
+  <main class="workspace">
+    <div id="stage" class="stage">
+      <canvas id="view" hidden></canvas>
+      <div id="empty" class="empty">
+        <p id="empty-title" class="empty-title">Drop images here</p>
+        <p class="empty-sub">or <button type="button" class="inline-btn" data-action="open">choose from your device</button>, or paste with <kbd>Ctrl</kbd>+<kbd>V</kbd></p>
+      </div>
+      <div id="drop-hint" class="drop-hint" hidden>Drop to open</div>
+    </div>
+
+    <aside class="side">
+      <div class="queue">
+        <span id="queue-pos">No image</span>
+        <span id="queue-name" class="queue-name"></span>
+      </div>
+
+      <figure class="preview">
+        <div class="preview-frame">
+          <canvas id="preview" title="Click to view at full size"></canvas>
+          <span id="preview-busy" class="preview-busy" hidden>…</span>
+        </div>
+        <figcaption id="info">Result preview</figcaption>
+      </figure>
+
+      <div class="actions">
+        <button type="button" class="primary" data-action="save" disabled>Save <kbd>S</kbd></button>
+        <button type="button" data-action="rotate" disabled>Rotate <kbd>R</kbd></button>
+        <button type="button" data-action="skip" disabled>Skip <kbd>N</kbd></button>
+        <button type="button" data-action="open">Open…</button>
+      </div>
+
+      <section class="saved" aria-label="Saved images">
+        <div class="saved-head">
+          <h2>Saved <span id="saved-count"></span></h2>
+          <label class="small"><input type="checkbox" id="opt-autodl"> Download immediately</label>
+        </div>
+        <ul id="saved-list"></ul>
+        <div class="saved-actions">
+          <button type="button" data-action="zip" disabled>Download all (.zip)</button>
+          <button type="button" data-action="clear" disabled>Clear</button>
+        </div>
+      </section>
+
+      <details class="help">
+        <summary>Shortcuts</summary>
+        <ul>
+          <li><b>Drag</b> inside the frame to move the crop</li>
+          <li><b>Drag a corner</b> to resize it; the Kindle aspect ratio is kept</li>
+          <li><b>Mouse wheel</b> or <b>pinch</b> to zoom</li>
+          <li><b>Click outside</b> the frame to center it there</li>
+          <li><kbd>R</kbd> rotate 90° · <kbd>G</kbd> grayscale preview · <kbd>F</kbd> fit whole image</li>
+          <li><kbd>S</kbd> / <kbd>Enter</kbd> save and go to the next · <kbd>N</kbd> skip</li>
+          <li><kbd>?</kbd> which Kindle do I have?</li>
+        </ul>
+      </details>
+    </aside>
+  </main>
+
+  <p id="status" class="status" role="status"></p>
+
+  <input type="file" id="file-input" accept="image/*" multiple hidden>
+
+  <dialog id="models-dialog" class="modal" aria-labelledby="models-title">
+    <div class="modal-body">
+      <header class="modal-head">
+        <h2 id="models-title">Which Kindle do I have?</h2>
+        <form method="dialog"><button class="close" aria-label="Close">✕</button></form>
+      </header>
+      <p>The quickest way: on your Kindle open <b>Settings → Device Options → Device Info</b>. The device name is also listed in your Amazon account under <b>Manage Your Content and Devices → Devices</b>.</p>
+      <ul class="hints">
+        <li><b>Screen size</b>: most models are 6″. 6.8″ is the 2021 Paperwhite. 7″ is the 2024 Paperwhite, the Colorsoft or an Oasis. 10.2″ is a Scribe.</li>
+        <li><b>Charging port</b>: USB-C means 2021 or newer (Paperwhite 11th gen and later, Kindle 11th gen and later, Scribe, Colorsoft). Micro-USB means an older model.</li>
+        <li><b>Physical page-turn buttons</b> on a wider side: Oasis. <b>Color screen</b>: Colorsoft. <b>Pen</b>: Scribe. <b>Physical keyboard</b>: Kindle Keyboard.</li>
+        <li>Models with the <b>same resolution</b> produce the exact same file, so if you are torn between two of them, either one works.</li>
+      </ul>
+      <p class="modal-note">Click a row to select that model.</p>
+      <div class="table-wrap">
+        <table class="models">
+          <thead>
+            <tr><th>Model</th><th>Year</th><th>Screen</th><th>Resolution</th></tr>
+          </thead>
+          <tbody id="models-table"></tbody>
+        </table>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="options-dialog" class="modal" aria-labelledby="options-title">
+    <div class="modal-body">
+      <header class="modal-head">
+        <h2 id="options-title">What the options do</h2>
+        <form method="dialog"><button class="close" aria-label="Close">✕</button></form>
+      </header>
+      <dl class="options-help">
+        <dt>Fit whole image <kbd>F</kbd></dt>
+        <dd>No cropping: the whole image is scaled to fit the screen and the empty space is filled with bars.</dd>
+        <dt>Black bars</dt>
+        <dd>Fills that empty space with black instead of white. Only used with “Fit whole image”.</dd>
+        <dt>Auto-contrast</dt>
+        <dd>Stretches the tones so the darkest part becomes black and the lightest becomes white. Good for dull or faded pictures.</dd>
+        <dt>16 grays</dt>
+        <dd>Reduces the image to the 16 shades of gray an e-ink screen can actually show, so the preview matches the Kindle.</dd>
+        <dt>Dithering</dt>
+        <dd>With 16 grays, blends neighbouring shades in fine dot patterns so gradients stay smooth instead of showing bands.</dd>
+        <dt>Grayscale preview <kbd>G</kbd></dt>
+        <dd>Shows the editing area in grayscale. It only changes what you see, not the saved file.</dd>
+        <dt>Download immediately</dt>
+        <dd>Each saved image is downloaded right away. Turn it off to collect them and download them all at once as a .zip.</dd>
+      </dl>
+      <p class="modal-note">Saved files are 8-bit grayscale PNGs at the exact resolution of the selected Kindle.</p>
+    </div>
+  </dialog>
+
+  <dialog id="zoom-dialog" class="zoom">
+    <form method="dialog"><button class="close" aria-label="Close">✕</button></form>
+    <img id="zoom-img" alt="Result at full size">
+  </dialog>
+</body>
+</html>

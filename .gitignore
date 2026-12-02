@@ -1,0 +1,14 @@
+node_modules/
+dist/
+__pycache__/
+*.pyc
+.venv/
+.DS_Store
+.env*
+.vscode/
+.idea/
+.claude/
+CLAUDE.md
+CLAUDE.local.md
+.mcp.json
+*.log
