@@ -252,22 +252,48 @@ export function processImage(
   let out: Uint8ClampedArray<ArrayBuffer>;
   if (fitWhole) {
     const [cw, ch] = containSize(src.width, src.height, tw, th);
-    const part = resizeGray(src, [0, 0, src.width, src.height], cw, ch);
     out = new Uint8ClampedArray(tw * th).fill(padColor);
-    const ox = (tw - cw) >> 1, oy = (th - ch) >> 1;
-    for (let y = 0; y < ch; y++) out.set(part.subarray(y * cw, (y + 1) * cw), (oy + y) * tw + ox);
+    paste(out, tw, resizeGray(src, [0, 0, src.width, src.height], cw, ch), cw, (tw - cw) >> 1, (th - ch) >> 1);
   } else {
     if (!crop) throw new Error("processImage: missing crop");
     const [x, y, w, h] = crop;
-    const x0 = clamp(Math.round(x), 0, src.width - 1);
-    const y0 = clamp(Math.round(y), 0, src.height - 1);
-    const x1 = clamp(Math.round(x + w), x0 + 1, src.width);
-    const y1 = clamp(Math.round(y + h), y0 + 1, src.height);
-    out = resizeGray(src, [x0, y0, x1 - x0, y1 - y0], tw, th);
+    const ax = cropAxis(x, w, src.width, tw);
+    const ay = cropAxis(y, h, src.height, th);
+    if (!ax || !ay) {
+      out = new Uint8ClampedArray(tw * th).fill(padColor);
+    } else {
+      const [sx0, sx1, dx0, dx1] = ax;
+      const [sy0, sy1, dy0, dy1] = ay;
+      const box: Box = [sx0, sy0, sx1 - sx0, sy1 - sy0];
+      if (dx0 === 0 && dy0 === 0 && dx1 === tw && dy1 === th) {
+        out = resizeGray(src, box, tw, th);
+      } else {
+        out = new Uint8ClampedArray(tw * th).fill(padColor);
+        paste(out, tw, resizeGray(src, box, dx1 - dx0, dy1 - dy0), dx1 - dx0, dx0, dy0);
+      }
+    }
   }
   if (autocontrast) out = autoContrast(out, 0.5);
   if (sixteenLevels) out = quantize16(out, tw, th, dither);
   return out;
+}
+
+function cropAxis(pos: number, len: number, size: number, out: number): [s0: number, s1: number, d0: number, d1: number] | null {
+  if (pos >= size || pos + len <= 0) return null;
+  const k = out / len;
+  let s0: number, s1: number, d0: number, d1: number;
+  if (pos >= 0) { s0 = Math.round(pos); d0 = 0; } else { s0 = 0; d0 = Math.round(-pos * k); }
+  if (pos + len <= size) { s1 = Math.round(pos + len); d1 = out; } else { s1 = size; d1 = Math.round((size - pos) * k); }
+  s0 = clamp(s0, 0, size - 1);
+  s1 = clamp(s1, s0 + 1, size);
+  d0 = clamp(d0, 0, out - 1);
+  d1 = clamp(d1, d0 + 1, out);
+  return [s0, s1, d0, d1];
+}
+
+function paste(dst: Uint8ClampedArray, dstW: number, part: Uint8ClampedArray, partW: number, ox: number, oy: number): void {
+  const partH = part.length / partW;
+  for (let y = 0; y < partH; y++) dst.set(part.subarray(y * partW, (y + 1) * partW), (oy + y) * dstW + ox);
 }
 
 function clamp(v: number, a: number, b: number): number {

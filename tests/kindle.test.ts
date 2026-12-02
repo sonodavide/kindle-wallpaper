@@ -129,3 +129,27 @@ test("ZIP has correct signatures and entry count", () => {
   assert.equal(dv.getUint16(end + 10, true), 2);
   assert.equal(dv.getUint32(end + 16, true) + dv.getUint32(end + 12, true), end);
 });
+
+test("crop inside the image is unchanged by the empty-space support", () => {
+  const src = gradient(400, 300);
+  const opts = { autocontrast: false, sixteenLevels: false };
+  const a = processImage(src, [20.4, 10.6, 150, 200], { w: 75, h: 100 }, opts);
+  const b = resizeGray(src, [20, 11, 150, 200], 75, 100);
+  assert.deepEqual([...a], [...b]);
+});
+
+test("crop beyond the edges fills empty space with the pad color", () => {
+  const src = gradient(100, 100);
+  const opts = { autocontrast: false, sixteenLevels: false, padColor: 255 };
+  const out = processImage(src, [-50, 0, 100, 100], { w: 100, h: 100 }, opts);
+  for (const row of [0, 50, 99]) {
+    assert.equal(out[row * 100 + 10], 255, `left side, row ${row}`);
+    assert.ok(out[row * 100 + 60]! < 250, `right side, row ${row}`);
+  }
+  const black = processImage(src, [0, -100, 100, 300], { w: 100, h: 300 }, { ...opts, padColor: 0 });
+  assert.equal(black[10 * 100 + 50], 0);
+  assert.equal(black[290 * 100 + 50], 0);
+  assert.ok(black[150 * 100 + 50]! > 0);
+  const outside = processImage(src, [200, 0, 50, 50], { w: 10, h: 10 }, opts);
+  assert.ok(outside.every((v) => v === 255));
+});

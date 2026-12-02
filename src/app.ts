@@ -8,6 +8,8 @@ import {
 const MAX_SRC_PIXELS = 16_000_000;
 const MIN_CROP = 40;
 const MAX_VIEW_UPSCALE = 2;
+const MAX_ZOOM_OUT = 4;
+const ZOOM_STEP = 1.15;
 const STORAGE_KEY = "kindle-wallpaper:settings";
 
 function el<T extends Element>(selector: string, type: { new (): T; prototype: T }): T {
@@ -48,6 +50,9 @@ const ui = {
   btnSkip: el('[data-action="skip"]', HTMLButtonElement),
   btnZip: el('[data-action="zip"]', HTMLButtonElement),
   btnClear: el('[data-action="clear"]', HTMLButtonElement),
+  zoomBar: el("#zoom-bar", HTMLDivElement),
+  zoomLevel: el("#zoom-level", HTMLButtonElement),
+  zoomOut: el('[data-action="zoom-out"]', HTMLButtonElement),
 };
 
 interface Settings {
@@ -57,6 +62,7 @@ interface Settings {
   dither: boolean;
   grayPreview: boolean;
   fit: boolean;
+  allowEmpty: boolean;
   padBlack: boolean;
   autoDownload: boolean;
 }
@@ -70,12 +76,13 @@ const DEFAULTS: Readonly<Settings> = {
   dither: true,
   grayPreview: false,
   fit: false,
+  allowEmpty: false,
   padBlack: false,
   autoDownload: true,
 };
 
 const BOOL_SETTINGS: readonly BoolSetting[] = [
-  "contrast", "levels16", "dither", "grayPreview", "fit", "padBlack", "autoDownload",
+  "contrast", "levels16", "dither", "grayPreview", "fit", "allowEmpty", "padBlack", "autoDownload",
 ];
 
 function readSettings(): Settings {
@@ -144,7 +151,7 @@ const state: {
   saving: false,
 };
 
-let viewScale = 1, viewW = 0, viewH = 0, dpr = 1;
+let viewScale = 1, offX = 0, offY = 0, stageW = 0, stageH = 0, dpr = 1, bitmapScale = 0;
 let viewColor: HTMLCanvasElement | null = null;
 let viewGray: HTMLCanvasElement | null = null;
 
@@ -253,25 +260,48 @@ function setupView(): void {
   if (!img) return;
   ui.empty.hidden = true;
   ui.view.hidden = false;
-  const { width: iw, height: ih } = img.canvas;
   const r = ui.stage.getBoundingClientRect();
-  const pad = 16;
-  viewScale = Math.max(0.01, Math.min((r.width - pad * 2) / iw, (r.height - pad * 2) / ih, MAX_VIEW_UPSCALE));
-  viewW = Math.max(1, Math.round(iw * viewScale));
-  viewH = Math.max(1, Math.round(ih * viewScale));
+  stageW = Math.max(1, r.width);
+  stageH = Math.max(1, r.height);
   dpr = window.devicePixelRatio || 1;
+  ui.view.style.width = `${stageW}px`;
+  ui.view.style.height = `${stageH}px`;
+  ui.view.width = Math.round(stageW * dpr);
+  ui.view.height = Math.round(stageH * dpr);
+  bitmapScale = 0;
+  fitView(img);
+  updateUI();
+}
 
-  ui.view.style.width = `${viewW}px`;
-  ui.view.style.height = `${viewH}px`;
-  ui.view.width = Math.round(viewW * dpr);
-  ui.view.height = Math.round(viewH * dpr);
+function fitView(img: LoadedImage): void {
+  const { width: iw, height: ih } = img.canvas;
+  let x0 = 0, y0 = 0, x1 = iw, y1 = ih;
+  if (settings.allowEmpty && !settings.fit) {
+    const [cx, cy, cw, ch] = state.crop;
+    x0 = Math.min(x0, cx);
+    y0 = Math.min(y0, cy);
+    x1 = Math.max(x1, cx + cw);
+    y1 = Math.max(y1, cy + ch);
+  }
+  const pad = 20;
+  const bw = x1 - x0, bh = y1 - y0;
+  viewScale = Math.max(0.01, Math.min((stageW - pad * 2) / bw, (stageH - pad * 2) / bh, MAX_VIEW_UPSCALE));
+  offX = (stageW - bw * viewScale) / 2 - x0 * viewScale;
+  offY = (stageH - bh * viewScale) / 2 - y0 * viewScale;
 
-  viewColor = makeCanvas(ui.view.width, ui.view.height);
+  if (viewColor && Math.abs(bitmapScale - viewScale) / viewScale < 0.02) return;
+  bitmapScale = viewScale;
+  viewColor = makeCanvas(Math.max(1, Math.round(iw * viewScale * dpr)), Math.max(1, Math.round(ih * viewScale * dpr)));
   const cctx = ctx2d(viewColor, { willReadFrequently: true });
   cctx.imageSmoothingQuality = "high";
-  cctx.drawImage(img.canvas, 0, 0, ui.view.width, ui.view.height);
+  cctx.drawImage(img.canvas, 0, 0, viewColor.width, viewColor.height);
   viewGray = null;
-  updateUI();
+}
+
+function refitView(): void {
+  if (!state.img) return;
+  fitView(state.img);
+  redraw();
 }
 
 function getViewGray(color: HTMLCanvasElement): HTMLCanvasElement {
@@ -289,38 +319,81 @@ function getViewGray(color: HTMLCanvasElement): HTMLCanvasElement {
   return viewGray;
 }
 
+function fullCropW(img: LoadedImage): number {
+  return Math.min(img.canvas.width, img.canvas.height * ratio());
+}
+
+function maxCropW(img: LoadedImage): number {
+  return fullCropW(img) * (settings.allowEmpty ? MAX_ZOOM_OUT : 1);
+}
+
 function resetCrop(): void {
   const img = state.img;
   if (!img) return;
   const { width: iw, height: ih } = img.canvas;
-  const w = Math.min(iw, ih * ratio());
+  const w = fullCropW(img);
   const h = w / ratio();
   state.crop = [(iw - w) / 2, (ih - h) / 2, w, h];
+  fitView(img);
   redraw();
+  updateUI();
   schedulePreview(0);
 }
 
 function clampCrop(img: LoadedImage): void {
   const { width: iw, height: ih } = img.canvas;
-  const [x, y, w, h] = state.crop;
-  state.crop = [Math.min(Math.max(0, x), iw - w), Math.min(Math.max(0, y), ih - h), w, h];
+  let [x, y, w, h] = state.crop;
+  const maxW = maxCropW(img);
+  if (w > maxW) {
+    const cx = x + w / 2, cy = y + h / 2;
+    w = maxW;
+    h = w / ratio();
+    x = cx - w / 2;
+    y = cy - h / 2;
+  }
+  if (settings.allowEmpty) {
+    x = clamp(x, -w / 2, iw - w / 2);
+    y = clamp(y, -h / 2, ih - h / 2);
+  } else {
+    x = clamp(x, 0, iw - w);
+    y = clamp(y, 0, ih - h);
+  }
+  state.crop = [x, y, w, h];
+}
+
+function clamp(v: number, a: number, b: number): number {
+  return Math.min(Math.max(v, a), b);
 }
 
 function zoom(factor: number): void {
-  if (!state.img || settings.fit) return;
+  const img = state.img;
+  if (!img || settings.fit) return;
   const [x, y, w, h] = state.crop;
-  zoomTo(state.img, w * factor, x + w / 2, y + h / 2);
+  if (factor > 1 && w >= maxCropW(img) - 0.5) {
+    if (!settings.allowEmpty) setStatus("Turn on “Allow empty space” to zoom out further and add space around the image.");
+    return;
+  }
+  zoomTo(img, w * factor, x + w / 2, y + h / 2);
 }
 
 function zoomTo(img: LoadedImage, newW: number, cx: number, cy: number): void {
-  const { width: iw, height: ih } = img.canvas;
-  const R = ratio();
-  const maxW = Math.min(iw, ih * R);
+  const maxW = maxCropW(img);
   const w = Math.max(Math.min(MIN_CROP, maxW), Math.min(newW, maxW));
-  const h = w / R;
+  const h = w / ratio();
   state.crop = [cx - w / 2, cy - h / 2, w, h];
   clampCrop(img);
   redraw();
+  updateUI();
+}
+
+function zoomStep(factor: number): void {
+  zoom(factor);
+  refitView();
+  schedulePreview(0);
+}
+
+function zoomPercent(img: LoadedImage): number {
+  return Math.round((fullCropW(img) / state.crop[2]) * 100);
 }
 
 function redraw(): void {
@@ -328,30 +401,37 @@ function redraw(): void {
   if (!img || !viewColor) return;
   const ctx = ctx2d(ui.view);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.drawImage(settings.grayPreview ? getViewGray(viewColor) : viewColor, 0, 0);
+  ctx.clearRect(0, 0, ui.view.width, ui.view.height);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
+  const s = viewScale;
+  const { width: iw, height: ih } = img.canvas;
+  const bitmap = settings.grayPreview ? getViewGray(viewColor) : viewColor;
   const t = target();
+
   if (settings.fit) {
-    const { width: iw, height: ih } = img.canvas;
+    ctx.drawImage(bitmap, offX, offY, iw * s, ih * s);
     const k = Math.min(t.w / iw, t.h / ih);
     setInfo(`Fit whole image: ${Math.round(iw * k)}×${Math.round(ih * k)} inside ${t.w}×${t.h}`);
     return;
   }
 
-  const s = viewScale;
   const [x, y, w, h] = state.crop;
-  const x0 = x * s, y0 = y * s, x1 = (x + w) * s, y1 = (y + h) * s;
+  const x0 = offX + x * s, y0 = offY + y * s, x1 = offX + (x + w) * s, y1 = offY + (y + h) * s;
+
+  ctx.fillStyle = settings.padBlack ? "#000" : "#fff";
+  ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+  ctx.drawImage(bitmap, offX, offY, iw * s, ih * s);
 
   const outside = new Path2D();
-  outside.rect(0, 0, viewW, viewH);
+  outside.rect(0, 0, stageW, stageH);
   outside.rect(x0, y0, x1 - x0, y1 - y0);
   ctx.fillStyle = "rgba(0,0,0,.55)";
   ctx.fill(outside, "evenodd");
 
   ctx.save();
   ctx.setLineDash([3, 4]);
-  ctx.strokeStyle = "rgba(255,255,255,.65)";
+  ctx.strokeStyle = "rgba(128,128,128,.8)";
   ctx.lineWidth = 1;
   ctx.beginPath();
   for (const i of [1, 2]) {
@@ -375,8 +455,10 @@ function redraw(): void {
     ctx.strokeRect(cx - 6, cy - 6, 12, 12);
   }
 
-  const warn = w < t.w ? "The crop is smaller than the Kindle resolution, so it will be upscaled." : "";
-  setInfo(`Crop ${Math.round(w)}×${Math.round(h)} → ${t.w}×${t.h}`, warn);
+  const empty = x < -0.5 || y < -0.5 || x + w > iw + 0.5 || y + h > ih + 0.5;
+  const visible = Math.min(w, iw) * Math.min(h, ih);
+  const warn = visible >= 1 && w <= iw && w < t.w ? "The crop is smaller than the Kindle resolution, so it will be upscaled." : "";
+  setInfo(`Crop ${Math.round(w)}×${Math.round(h)} → ${t.w}×${t.h}${empty ? " · with empty space" : ""}`, warn);
 }
 
 function setInfo(text: string, warn = ""): void {
@@ -450,6 +532,10 @@ function pointerPos(e: PointerEvent | MouseEvent): Point {
   return { x: e.clientX - r.left, y: e.clientY - r.top };
 }
 
+function toImage(p: Point): Point {
+  return { x: (p.x - offX) / viewScale, y: (p.y - offY) / viewScale };
+}
+
 function hitCorner(p: Point, radius: number): { anchor: [number, number]; diag: "nwse" | "nesw" } | null {
   const s = viewScale;
   const [x, y, w, h] = state.crop;
@@ -460,7 +546,7 @@ function hitCorner(p: Point, radius: number): { anchor: [number, number]; diag: 
     [1, 1, [x, y]],
   ] as const;
   for (const [cx, cy, anchor] of corners) {
-    const px = (x + cx * w) * s, py = (y + cy * h) * s;
+    const px = offX + (x + cx * w) * s, py = offY + (y + cy * h) * s;
     if (Math.abs(p.x - px) <= radius && Math.abs(p.y - py) <= radius) {
       return { anchor: [anchor[0], anchor[1]], diag: cx === cy ? "nwse" : "nesw" };
     }
@@ -469,9 +555,9 @@ function hitCorner(p: Point, radius: number): { anchor: [number, number]; diag: 
 }
 
 function insideCrop(p: Point): boolean {
-  const ix = p.x / viewScale, iy = p.y / viewScale;
+  const q = toImage(p);
   const [x, y, w, h] = state.crop;
-  return ix >= x && ix <= x + w && iy >= y && iy <= y + h;
+  return q.x >= x && q.x <= x + w && q.y >= y && q.y <= y + h;
 }
 
 function twoPointerDistance(): number {
@@ -498,9 +584,10 @@ ui.view.addEventListener("pointerdown", (e) => {
     drag = { mode: "resize", anchor: corner.anchor };
     return;
   }
+  const q = toImage(p);
   const [x, y, w, h] = state.crop;
   if (insideCrop(p)) {
-    drag = { mode: "move", offset: [p.x / viewScale - x, p.y / viewScale - y] };
+    drag = { mode: "move", offset: [q.x - x, q.y - y] };
   } else {
     drag = { mode: "move", offset: [w / 2, h / 2] };
     dragTo(img, drag, p);
@@ -529,7 +616,10 @@ ui.view.addEventListener("pointermove", (e) => {
 function endPointer(e: PointerEvent): void {
   if (!pointers.delete(e.pointerId)) return;
   if (pointers.size === 0) {
-    if (drag) schedulePreview();
+    if (drag) {
+      refitView();
+      schedulePreview();
+    }
     drag = null;
   } else if (drag?.mode === "pinch") {
     drag = null;
@@ -548,7 +638,7 @@ function updateCursor(p: Point): void {
 }
 
 function dragTo(img: LoadedImage, d: Exclude<Drag, { mode: "pinch" }>, p: Point): void {
-  const ix = p.x / viewScale, iy = p.y / viewScale;
+  const { x: ix, y: iy } = toImage(p);
   const { width: iw, height: ih } = img.canvas;
   const R = ratio();
   if (d.mode === "move") {
@@ -559,13 +649,16 @@ function dragTo(img: LoadedImage, d: Exclude<Drag, { mode: "pinch" }>, p: Point)
     const [ax, ay] = d.anchor;
     const sx = ix >= ax ? 1 : -1;
     const sy = iy >= ay ? 1 : -1;
-    const maxW = Math.min(sx > 0 ? iw - ax : ax, (sy > 0 ? ih - ay : ay) * R);
+    const maxW = settings.allowEmpty
+      ? maxCropW(img)
+      : Math.min(sx > 0 ? iw - ax : ax, (sy > 0 ? ih - ay : ay) * R);
     const w = Math.max(Math.min(MIN_CROP, maxW), Math.min(Math.max(Math.abs(ix - ax), Math.abs(iy - ay) * R), maxW));
     const h = w / R;
     state.crop = [sx > 0 ? ax : ax - w, sy > 0 ? ay : ay - h, w, h];
   }
   clampCrop(img);
   redraw();
+  updateUI();
 }
 
 let wheelTimer = 0;
@@ -574,9 +667,12 @@ ui.view.addEventListener(
   (e) => {
     if (!state.img || settings.fit) return;
     e.preventDefault();
-    zoom(e.deltaY < 0 ? 1 / 1.08 : 1.08);
+    zoom(e.deltaY < 0 ? 1 / ZOOM_STEP : ZOOM_STEP);
     window.clearTimeout(wheelTimer);
-    wheelTimer = window.setTimeout(() => schedulePreview(0), 200);
+    wheelTimer = window.setTimeout(() => {
+      refitView();
+      schedulePreview(0);
+    }, 250);
   },
   { passive: false },
 );
@@ -772,6 +868,7 @@ const checkboxes: Record<BoolSetting, HTMLInputElement> = {
   dither: el("#opt-dither", HTMLInputElement),
   grayPreview: el("#opt-gray", HTMLInputElement),
   fit: el("#opt-fit", HTMLInputElement),
+  allowEmpty: el("#opt-empty", HTMLInputElement),
   padBlack: el("#opt-black", HTMLInputElement),
   autoDownload: el("#opt-autodl", HTMLInputElement),
 };
@@ -790,7 +887,14 @@ function updateUI(): void {
   ui.queueName.textContent = state.img?.name ?? "";
 
   setEnabled(checkboxes.dither, settings.levels16);
-  setEnabled(checkboxes.padBlack, settings.fit);
+  setEnabled(checkboxes.padBlack, settings.fit || settings.allowEmpty);
+
+  const zooming = state.img !== null && !settings.fit;
+  ui.zoomBar.hidden = !zooming;
+  if (state.img && zooming) {
+    ui.zoomLevel.textContent = `${zoomPercent(state.img)}%`;
+    ui.zoomOut.disabled = !settings.allowEmpty && state.crop[2] >= fullCropW(state.img) - 0.5;
+  }
 }
 
 function setEnabled(input: HTMLInputElement, enabled: boolean): void {
@@ -807,6 +911,9 @@ const actions = {
   clear: clearSaved,
   "models-help": openModelsHelp,
   "options-help": () => ui.optionsDialog.showModal(),
+  "zoom-in": () => zoomStep(1 / ZOOM_STEP),
+  "zoom-out": () => zoomStep(ZOOM_STEP),
+  "zoom-reset": resetCrop,
 } satisfies Record<string, () => void>;
 
 function isAction(name: string | undefined): name is keyof typeof actions {
@@ -834,6 +941,17 @@ function initControls(): void {
   const onToggle: Partial<Record<BoolSetting, () => void>> = {
     grayPreview: redraw,
     fit: () => {
+      refitView();
+      schedulePreview(0);
+    },
+    allowEmpty: () => {
+      setStatus("");
+      if (state.img) clampCrop(state.img);
+      refitView();
+      updateUI();
+      schedulePreview(0);
+    },
+    padBlack: () => {
       redraw();
       schedulePreview(0);
     },
@@ -892,6 +1010,10 @@ function initControls(): void {
       case "n": if (state.img) void nextImage(); break;
       case "g": toggle("grayPreview"); break;
       case "f": toggle("fit"); break;
+      case "e": toggle("allowEmpty"); break;
+      case "+": case "=": if (state.img) zoomStep(1 / ZOOM_STEP); break;
+      case "-": case "_": if (state.img) zoomStep(ZOOM_STEP); break;
+      case "0": resetCrop(); break;
       case "?": openModelsHelp(); break;
       default: return;
     }

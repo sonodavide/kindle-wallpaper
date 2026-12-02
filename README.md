@@ -9,7 +9,7 @@ Nothing to install, nothing uploaded: images are processed on your device.
 
 1. **Pick your Kindle** from the menu at the top. Not sure which one you have? Press the **?** button next to it.
 2. **Open one or more images**: drag them onto the page, click to choose them, or paste with <kbd>Ctrl</kbd>+<kbd>V</kbd>.
-3. **Frame the picture**: move the yellow frame, drag a corner to resize it, use the mouse wheel or pinch to zoom. Or turn on **Fit whole image** to keep the whole picture with bars on the sides.
+3. **Frame the picture**: move the yellow frame, drag a corner to resize it, zoom with the **− / +** buttons, the mouse wheel or a pinch. Turn on **Allow empty space** to push the frame past the edges of the photo (to center a subject that sits at the edge, or to zoom out and leave room around it). Or turn on **Fit whole image** to keep the whole picture with bars on the sides.
 4. **Save**. The file is downloaded right away (or collected in the **Saved** panel, to download everything as a `.zip`), and the next image opens.
 
 The result preview on the right shows exactly what the Kindle will display. Click it to see it at full size.
@@ -19,7 +19,9 @@ The result preview on the right shows exactly what the Kindle will display. Clic
 | Option | What it does |
 |---|---|
 | Fit whole image | No cropping: the whole image fits the screen, empty space becomes bars |
-| Black bars | Black bars instead of white (with Fit whole image) |
+| Allow empty space | The frame can go past the image edges; the uncovered part is filled with white |
+| Black fill | Empty space is black instead of white |
+| Zoom − / + | Makes the image smaller or bigger on the screen; 100% fills the screen, below 100% needs Allow empty space |
 | Auto-contrast | Stretches the tones from pure black to pure white |
 | 16 grays | Reduces the image to the 16 shades an e-ink screen can show |
 | Dithering | Fine dot patterns that keep gradients smooth with 16 grays |
@@ -33,6 +35,9 @@ The result preview on the right shows exactly what the Kindle will display. Clic
 | <kbd>S</kbd> / <kbd>Enter</kbd> | Save and go to the next image |
 | <kbd>N</kbd> | Skip the image |
 | <kbd>R</kbd> | Rotate 90° |
+| <kbd>+</kbd> / <kbd>−</kbd> | Zoom in / out |
+| <kbd>0</kbd> | Reset zoom |
+| <kbd>E</kbd> | Allow empty space on/off |
 | <kbd>F</kbd> | Fit whole image on/off |
 | <kbd>G</kbd> | Grayscale preview on/off |
 | <kbd>?</kbd> | Which Kindle do I have? |

@@ -27,7 +27,8 @@
     <fieldset>
       <legend>Framing</legend>
       <label><input type="checkbox" id="opt-fit"> Fit whole image <kbd>F</kbd></label>
-      <label><input type="checkbox" id="opt-black"> Black bars</label>
+      <label><input type="checkbox" id="opt-empty"> Allow empty space <kbd>E</kbd></label>
+      <label><input type="checkbox" id="opt-black"> Black fill</label>
     </fieldset>
     <fieldset>
       <legend>E-ink output</legend>
@@ -50,6 +51,11 @@
         <p class="empty-sub">or <button type="button" class="inline-btn" data-action="open">choose from your device</button>, or paste with <kbd>Ctrl</kbd>+<kbd>V</kbd></p>
       </div>
       <div id="drop-hint" class="drop-hint" hidden>Drop to open</div>
+      <div id="zoom-bar" class="zoom-bar" hidden>
+        <button type="button" data-action="zoom-out" title="Zoom out (−)" aria-label="Zoom out">−</button>
+        <button type="button" id="zoom-level" data-action="zoom-reset" title="Reset zoom (0)">100%</button>
+        <button type="button" data-action="zoom-in" title="Zoom in (+)" aria-label="Zoom in">+</button>
+      </div>
     </div>
 
     <aside class="side">
@@ -90,7 +96,8 @@
         <ul>
           <li><b>Drag</b> inside the frame to move the crop</li>
           <li><b>Drag a corner</b> to resize it; the Kindle aspect ratio is kept</li>
-          <li><b>Mouse wheel</b> or <b>pinch</b> to zoom</li>
+          <li><b>Mouse wheel</b>, <b>pinch</b> or <kbd>+</kbd> <kbd>−</kbd> to zoom · <kbd>0</kbd> reset zoom</li>
+          <li><kbd>E</kbd> allow empty space: move or zoom the frame past the image edges</li>
           <li><b>Click outside</b> the frame to center it there</li>
           <li><kbd>R</kbd> rotate 90° · <kbd>G</kbd> grayscale preview · <kbd>F</kbd> fit whole image</li>
           <li><kbd>S</kbd> / <kbd>Enter</kbd> save and go to the next · <kbd>N</kbd> skip</li>
@@ -138,8 +145,12 @@
       <dl class="options-help">
         <dt>Fit whole image <kbd>F</kbd></dt>
         <dd>No cropping: the whole image is scaled to fit the screen and the empty space is filled with bars.</dd>
-        <dt>Black bars</dt>
-        <dd>Fills that empty space with black instead of white. Only used with “Fit whole image”.</dd>
+        <dt>Allow empty space <kbd>E</kbd></dt>
+        <dd>Lets the frame go past the edges of the image, so you can place the subject anywhere on the screen or zoom out below 100%. The uncovered part is filled with white.</dd>
+        <dt>Black fill</dt>
+        <dd>Fills empty space with black instead of white. Used with “Fit whole image” and “Allow empty space”.</dd>
+        <dt>Zoom <kbd>+</kbd> <kbd>−</kbd></dt>
+        <dd>The buttons on the editor make the image bigger or smaller on the Kindle screen. 100% means the image fills the screen as much as possible; click the percentage to reset. Going below 100% needs “Allow empty space”.</dd>
         <dt>Auto-contrast</dt>
         <dd>Stretches the tones so the darkest part becomes black and the lightest becomes white. Good for dull or faded pictures.</dd>
         <dt>16 grays</dt>
